@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    name: Host simulator tests (${{ matrix.cc }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run scenarios on the POSIX simulator (UBSan enabled)
+        run: make test-host HOSTCC=${{ matrix.cc }}
+
+  qemu-tests:
+    name: Cortex-M3 tests in QEMU
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi qemu-system-arm
+      - name: Run scenarios on emulated LM3S6965
+        run: make test-qemu
+      - name: Run the Pathfinder priority-inversion demo
+        run: make run-demo
+      - name: Kernel footprint
+        run: |
+          make size | tee size.txt
+          {
+            echo '### Kernel footprint (Cortex-M3, -Os)'
+            echo '```'
+            cat size.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  static-analysis:
+    name: cppcheck
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cppcheck
+      - run: >
+          cppcheck --enable=warning,performance,portability --error-exitcode=1
+          --inline-suppr -q -Iinclude -Iports/cortex-m3 kernel/
